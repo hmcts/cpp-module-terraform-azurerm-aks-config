@@ -179,18 +179,32 @@ resource "kubectl_manifest" "install_flux_virtualservice_manifests" {
 }
 
 locals {
+  flux_aks_group_subjects = [
+    {
+      kind = "Group"
+      name = azuread_group.aks_reader.object_id
+    },
+    {
+      kind = "Group"
+      name = azuread_group.aks_contributor.object_id
+    }
+  ]
+
+  # When restricted, only the full-access groups (e.g. PlatOps) keep the read-all flux-web-user role
   flux_clusterrolebinding = {
     flux-web-user = {
-      subjects = [
-        {
+      subjects = var.flux_web_user_restricted ? [
+        for id in var.flux_web_user_full_access_group_ids : {
           kind = "Group"
-          name = azuread_group.aks_reader.object_id
-        },
-        {
-          kind = "Group"
-          name = azuread_group.aks_contributor.object_id
+          name = id
         }
-      ]
+      ] : local.flux_aks_group_subjects
+    }
+  }
+
+  flux_restricted_clusterrolebinding = {
+    flux-web-user-restricted = {
+      subjects = local.flux_aks_group_subjects
     }
   }
 }
@@ -203,6 +217,26 @@ resource "kubectl_manifest" "flux_clusterrolebinding_view" {
   depends_on = [
     helm_release.flux_operator,
     helm_release.flux_instance,
+    azuread_group.aks_reader,
+    azuread_group.aks_contributor
+  ]
+}
+
+resource "kubectl_manifest" "flux_web_user_restricted_clusterrole" {
+  count     = var.flux_config.enable && var.flux_web_user_restricted ? 1 : 0
+  yaml_body = file("${path.module}/manifests/flux-instance-value/clusterrole_flux_web_user_restricted.yaml")
+  depends_on = [
+    helm_release.flux_operator
+  ]
+}
+
+resource "kubectl_manifest" "flux_clusterrolebinding_restricted" {
+  count = var.flux_config.enable && var.flux_web_user_restricted ? 1 : 0
+  yaml_body = templatefile("${path.module}/manifests/flux-instance-value/clusterrolebinding_flux.yaml", {
+    flux_clusterrolebinding = local.flux_restricted_clusterrolebinding
+  })
+  depends_on = [
+    kubectl_manifest.flux_web_user_restricted_clusterrole,
     azuread_group.aks_reader,
     azuread_group.aks_contributor
   ]
