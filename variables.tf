@@ -1250,6 +1250,18 @@ variable "flux_config" {
   }
 }
 
+variable "flux_web_user_restricted" {
+  description = "Bind the AKS reader/contributor groups to flux-web-user-restricted (no Secrets) instead of the cluster-wide read-all flux-web-user role"
+  type        = bool
+  default     = false
+}
+
+variable "flux_web_user_full_access_group_ids" {
+  description = "Entra group object IDs that keep the full flux-web-user role when flux_web_user_restricted is true (e.g. GRP_NLE_PLATOPS)"
+  type        = list(string)
+  default     = []
+}
+
 variable "github_app_id" {
   type = string
 }
